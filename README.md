@@ -69,7 +69,6 @@ Complied on Borland Turbo C (Dos)
 - Mode 0x10: 640x350, 16 colors (EGA)
 - Mode 0x13: 320x200, 256 colors (VGA)
 - Mode 0x12: 640x480, 16 colors (VGA)
-- Mode 0x07: 720x400, mono text (VGA)
 - Mode 0x102: 800x600, 16 colors (SVGA)
 - Mode 0x105: 1024x768, 16 colors (SVGA)
 - Mode 0x107: 1280x1024, 16 colors (SVGA)
@@ -79,7 +78,7 @@ Complied on Borland Turbo C (Dos)
 - Mode 0x01: 40x25, alt 16 colors
 - Mode 0x02: 80x25, 16 colors
 - Mode 0x03: 80x25, 16 colors (default)
-- Mode 0x07: 80x25, monochrome
+- Mode 0x07: 80x25, monochrome (MDA)
 - Mode 0x0F: 80x25, mono VGA (720x400)
 
 ---

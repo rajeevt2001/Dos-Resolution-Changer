@@ -1,106 +1,91 @@
-# DOS Resolution Changer
+# DOS Resolution Changer (RESCHANG)
 
-A simple DOS utility to switch between common **text** and **graphics** video modes. Written in Turbo C, with the help of Blackbox AI and Chat GPT, using BIOS interrupts (`INT 10h`).
+A DOS utility for switching text and graphics video modes, with a mouse-driven
+text UI, VESA detection and a safe "Keep / Revert" test for every mode.
 
-## Table of Contents
+Written in Turbo C++ 3.0. Runs on real DOS PCs (8086-class and up with VGA)
+and in DOSBox / DOSBox-X.
 
-- [About](#about)
-- [Features](#features)
-- [Tested-On](#Tested-On)
-- [Screenshots](#screenshots)
-- [Controls](#getting-started)
-- [Supported Modes](#supported-Modes)
-- [How to Compile](#how-to-Compile)
-- [Notes](#notes)
-- [License](#license)
----
+## What's new in version 2.0
 
-## Features
+Version 2 is a full rewrite of the original key-driven program:
 
-- Text mode and graphics mode selection
-- Categorized modes
-- Clean text-based UI with menu switching
-- Key controls: `T`, `G`, `Q`
-- Written in C for real DOS / DOSBox systems
+- **Mode lists built from the card's own VESA BIOS.** Modes the card can't
+  show are greyed out instead of failing.
+- **Safe mode testing.** Every mode change shows a test screen with a 15-second
+  countdown: press Enter to keep it, or Esc (or wait) to go back.
+- **Try Mode (F3):** enter any mode number in hex (0-7F, or 100-3FFF for VESA).
+- **Extra text modes**, including 80x30 and 80x43. Before keeping them,
+  RESCHANG measures the refresh rate and checks the CRTC registers, and
+  reverts if the timing looks wrong. Tweaked modes stay on standard VGA timings.
+- **Chipset text modes** (for example Trident 132-column modes), flagged when
+  they are meant for another card.
+- **System info panel:** mouse driver, current mode and font, VESA version,
+  adapter name and video memory.
+- **Works in 40x25 too:** the menu switches to a compact layout (no preview
+  box, buttons under the list), so 40-column modes are tested in the menu
+  like any other text mode.
+- **Mouse support** (with wheel, if the driver supports it) and full keyboard
+  control.
+- **Settings (F2):** hover effects, colour on/off, box-drawing vs plain ASCII,
+  and a colour theme. Settings are saved in `RESCHANG.CFG` next to the EXE.
+- A warning on the test screen when the video BIOS can't print DOS text in the
+  chosen mode.
 
----
+## Controls
 
-## Tested On
-Dos ver 7.1 in DOSBox-X version 2023.05.01 (Will test on real machine later).
-Complied on Borland Turbo C (Dos)
+| Key | Action |
+| --- | --- |
+| Arrow keys / mouse | Move through the mode list |
+| Enter / double-click | Apply (test) the selected mode |
+| Tab | Switch between Graphics and Text lists |
+| F2 | Settings |
+| F3 | Try a mode by number |
+| Esc | Quit (or revert, on the test screen) |
 
-## Screenshots
-![Preview Image](Screenshots/Screenshot%201.png)
+## Running
 
-**Graphics Mode Page**
+Copy `bin/RESCHANG.EXE` to your DOS machine and run `RESCHANG`.
+A mouse driver (e.g. CuteMouse) is optional.
 
+### Command line
 
-![Preview Image](Screenshots/Screenshot%202.png)
+Set a mode straight from the prompt or a batch file, without the menu:
 
-**Text Mode Page**
+```
+RESCHANG 80x50      text sizes: 40x25, 80x25, 80x28, 80x30, 80x43, 80x50
+RESCHANG 3          any BIOS mode number in hex (0-7F)
+RESCHANG 101        VESA modes (100-3FFF), checked against the VESA BIOS
+RESCHANG /?         help
+```
 
+The command line skips the 15-second Keep/Revert test, but 80x30 and 80x43
+still get the refresh-rate check and fall back to 80x25 if it fails. Exit
+code: 0 = done, 1 = the card refused the mode, 2 = bad argument.
 
-![Preview Image](Screenshots/Screenshot%203.png)
+## Building
 
-**Mode 0x00 (First Text Mode 40x25, 16 Colors) Applied**
+With Turbo C++ 3.0 (small memory model, the default):
 
+```
+tcc src\reschang.cpp
+```
 
-![Preview Image](Screenshots/Screenshot%204.png)
+Or open `src/RESCHANG.CPP` in the TC IDE and press F9.
 
-**Mode 0x04 (First Graphics Mode 320x200, 4 Colors) Applied**
+## Tested on
 
-
-## 🎮 Controls
-
-| Key | Action                          |
-|-----|---------------------------------|
-| 1–9 | Select corresponding mode       |
-| T   | Show Text Modes menu            |
-| G   | Show Graphics Modes menu        |
-| Q   | Quit the program                |
-
----
-
-## Supported Modes
-
-### Graphics Modes
-- Mode 0x04: 320x200, 4 colors (CGA)
-- Mode 0x06: 640x200, 2 colors (CGA)
-- Mode 0x10: 640x350, 16 colors (EGA)
-- Mode 0x13: 320x200, 256 colors (VGA)
-- Mode 0x12: 640x480, 16 colors (VGA)
-- Mode 0x102: 800x600, 16 colors (SVGA)
-- Mode 0x105: 1024x768, 16 colors (SVGA)
-- Mode 0x107: 1280x1024, 16 colors (SVGA)
-
-### Text Modes
-- Mode 0x00: 40x25, 16 colors
-- Mode 0x01: 40x25, alt 16 colors
-- Mode 0x02: 80x25, 16 colors
-- Mode 0x03: 80x25, 16 colors (default)
-- Mode 0x07: 80x25, monochrome (MDA)
-- Mode 0x0F: 80x25, mono VGA (720x400)
-
----
-
-## How to Compile
-
-### Using Turbo C (DOS or DOSBox):
-1. Open Turbo C IDE
-2. Load the `.cpp` source file
-3. Go to `Compile → Compile` (Alt + F9)
-4. Then `Compile → Link → Run` (Ctrl + F9)
+- DOSBox-X
+- Real-hardware testing (486 with ISA VGA, Pentium with PCI SVGA, Intel
+  integrated VGA) is in progress.
 
 ## Notes
-The Modes:
- 0x102: 800x600 16 colors (SVGA),
- 0x105: 1024x768 16 colors (SVGA),
- 0x107: 1280x1024 16 colors (SVGA),
-It does not apply when I test it in DOSBox; you have to test it on your actual hardware.
 
-Also, I don't know why the background of some modes changes to white; I guess it's DOSBox's problem.
-
-Perhaps some bugs are also present, so it's not perfect yet.
+- Testing a mode is always reversible: if the screen stays blank, just wait
+  15 seconds or press Esc.
+- Hi-colour (15/16/24/32-bit) VESA modes can be tested, but DOS can't print
+  text in them, so you'll return to a text mode afterwards.
 
 ## License
-This project is open source and available under the MIT License.
+
+MIT - see [LICENSE](LICENSE).

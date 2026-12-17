@@ -8,7 +8,13 @@ and in DOSBox / DOSBox-X.
 
 ## What's new in version 2.0
 
-Version 2 is a full rewrite of the original key-driven program:
+Version 2.0 is a full rewrite of the original key-driven program:
+
+- **A completely new user interface.** Version 0 was a plain menu where you
+  pressed 1-9, T or G to pick a mode. Version 2.0 has a windowed text UI with a
+  title bar, Graphics/Text tabs, a scrolling mode list, a live preview of the
+  selected mode's shape, Try/Apply buttons, a status line and a tabbed
+  Settings page, all usable with the mouse or the keyboard.
 
 - **Mode lists built from the card's own VESA BIOS.** Modes the card can't
   show are greyed out instead of failing.
@@ -31,6 +37,17 @@ Version 2 is a full rewrite of the original key-driven program:
   and a colour theme. Settings are saved in `RESCHANG.CFG` next to the EXE.
 - A warning on the test screen when the video BIOS can't print DOS text in the
   chosen mode.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Main menu](Screenshots/Screenshot%201.png) | ![Text modes](Screenshots/Screenshot%202.png) |
+| Main menu: graphics modes with preview | Text modes, including 80x30 and 80x43 |
+| ![Keep or revert](Screenshots/Screenshot%203.png) | ![Display info](Screenshots/Screenshot%204.png) |
+| Every mode change asks to keep or revert | Settings: adapter and VESA info |
+| ![Theme settings](Screenshots/Screenshot%205.png) | ![40x25 layout](Screenshots/Screenshot%206.png) |
+| Settings: theme and display options | Compact layout in 40x25 |
 
 ## Controls
 

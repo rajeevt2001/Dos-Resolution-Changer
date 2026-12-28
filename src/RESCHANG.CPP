@@ -8,6 +8,7 @@
  * Build: Turbo C++ 3.0, small model:  tcc reschang.cpp
  */
 
+#include <io.h>
 #include <conio.h>
 #include <dos.h>
 #include <stdio.h>
@@ -21,7 +22,7 @@
 #define MOUSE_INT 0x33
 #define VIDEO_ADDRESS 0xB800
 #define CURSOR_CHAR 0x0D
-#define RESCHANG_VERSION "2.0"
+#define RESCHANG_VERSION "2.1"
 
 // Colors come from the theme (Settings > Graphics, same scheme as PAL)
 unsigned char clr_normal();
@@ -107,14 +108,50 @@ void set_cfg_path(const char* exe) {
     else strcpy(cfg_path, "RESCHANG.CFG");
 }
 
-void save_config() {
-    FILE* f = fopen(cfg_path, "w");
-    if (f) {
-        fprintf(f, "%d %d %d %d %d %d %d\n",
-                setting_hover_effects, setting_color, setting_ext_ascii,
-                setting_bg_color, setting_fg_color, setting_sel_color, setting_crit_color);
-        fclose(f);
+// Settings are written over the existing file in place, always the same size: no temporary file,
+// no renames, no deletes, no emptying (fopen "w" does that), and nothing at all when nothing
+// changed. Every extra change of a folder was a chance for the 486's root folder damage.
+static int SaveInPlace(const char* path, const char far* text, unsigned size) {
+    char part[64];
+    int h, same = 1;
+    unsigned at, n, got, i;
+    long len = 0;
+    if (_dos_open(path, 2, &h)) {                       // (2 = read and write)
+        if (_dos_creat(path, 0, &h)) return 0;          // Only the first save creates it
+        same = 0;
+    } else {
+        len = filelength(h);
+        if (len != size) same = 0;
+        for (at = 0; same && at < size; at += n) {
+            n = size - at > sizeof(part) ? sizeof(part) : size - at;
+            if (_dos_read(h, part, n, &got) || got != n) { same = 0; break; }
+            for (i = 0; i < n; i++) if (part[i] != text[at + i]) same = 0;
+        }
     }
+    int ok = 1;
+    if (!same) {
+        lseek(h, 0L, 0);
+        ok = !_dos_write(h, (void far*)text, size, &got) && got == size;
+        memset(part, ' ', sizeof(part));                // A longer old file: blank the rest
+        for (len -= size; ok && len > 0; len -= n) {
+            n = len > sizeof(part) ? sizeof(part) : (unsigned)len;
+            ok = !_dos_write(h, part, n, &got) && got == n;
+        }
+    }
+    if (_dos_close(h)) ok = 0;
+    return ok;
+}
+
+#define CFG_SIZE 40
+
+void save_config() {
+    char t[CFG_SIZE + 1];
+    int n = sprintf(t, "%d %d %d %d %d %d %d",
+                    setting_hover_effects, setting_color, setting_ext_ascii,
+                    setting_bg_color, setting_fg_color, setting_sel_color, setting_crit_color);
+    memset(t + n, ' ', CFG_SIZE - n);
+    t[CFG_SIZE - 2] = '\r'; t[CFG_SIZE - 1] = '\n';
+    SaveInPlace(cfg_path, t, CFG_SIZE);
 }
 
 void load_config() {
@@ -188,6 +225,13 @@ void load_config() {
 #define MODE_80X30 0x1130     // 480 lines (mode 12h vertical timing), 8x16 font
 #define MODE_80X43 0x1143     // 350 lines, 8x8 font
 #define MODE_80X50 0x1112     // 400 lines, 8x8 font
+// The same with letters 8 dots wide (640 dots across instead of 720), and a tall one
+#define MODE_SQ25  0x1180     // 640x400: 80x25, 8x16 font (square dots on a 16:10 screen)
+#define MODE_SQ30  0x1181     // 640x480: 80x30, 8x16 font (square dots on a 4:3 screen)
+#define MODE_SQ34  0x1182     // 640x476: 80x34, 8x14 font (4:3)
+#define MODE_TALL34 0x1183    // 720x544: 80x34, 9x16 font (4:3)
+#define MODE_WIDE28 0x1184    // 720x448: 80x28, 9x16 font (16:10)
+#define MODE_WIDE23 0x1185    // 640x368: 80x23, 8x16 font (16:9)
 
 // Mode availability
 #define MODE_OK 0
@@ -206,7 +250,8 @@ typedef struct {
 
 int is_mode3_variant(int mode_value) {
     return mode_value == MODE_80X28 || mode_value == MODE_80X30 ||
-           mode_value == MODE_80X43 || mode_value == MODE_80X50;
+           mode_value == MODE_80X43 || mode_value == MODE_80X50 ||
+           (mode_value >= MODE_SQ25 && mode_value <= MODE_WIDE23);
 }
 
 static const ModeInfo vga_graphics[] = {
@@ -228,9 +273,15 @@ static const ModeInfo vga_text[] = {
     {0x03, 80, 25, 16, 0, MODE_OK, "16c (def.)"},
     {0x07, 80, 25, 16, 0, MODE_OK, "mono"},
     {MODE_80X28, 80, 28, 14, 0, MODE_OK, "8x14 font"},
-    {MODE_80X30, 80, 30, 16, 0, MODE_OK, "480 lines"},
+    {MODE_80X30, 80, 30, 16, 0, MODE_OK, "720x480"},
     {MODE_80X43, 80, 43, 8, 0, MODE_OK, "8x8 font"},
-    {MODE_80X50, 80, 50, 8, 0, MODE_OK, "8x8 font"}
+    {MODE_80X50, 80, 50, 8, 0, MODE_OK, "8x8 font"},
+    {MODE_WIDE23, 80, 23, 16, 0, MODE_OK, "640x368"},
+    {MODE_SQ25, 80, 25, 16, 0, MODE_OK, "640x400"},
+    {MODE_SQ34, 80, 34, 14, 0, MODE_OK, "640x476"},
+    {MODE_SQ30, 80, 30, 16, 0, MODE_OK, "640x480"},
+    {MODE_WIDE28, 80, 28, 16, 0, MODE_OK, "720x448"},
+    {MODE_TALL34, 80, 34, 16, 0, MODE_OK, "720x544"}
 };
 
 // Standard VESA 1.2 modes: always listed, greyed out if the card lacks them
@@ -492,6 +543,15 @@ void detect_screen() {
 
 // The value to pass to set_mode_value() to get the current mode back
 int current_mode_value() {
+    if (video_mode == 3 && has_vga) {
+        outportb(0x3C4, 0x01);              // sequencer: letters 8 dots wide?
+        int eight = inportb(0x3C5) & 0x01;
+        if (SCREEN_ROWS == 34) return (font_height == 14) ? MODE_SQ34 : MODE_TALL34;
+        if (SCREEN_ROWS == 23) return MODE_WIDE23;
+        if (SCREEN_ROWS == 28 && font_height == 16) return MODE_WIDE28;
+        if (eight && SCREEN_ROWS == 25) return MODE_SQ25;
+        if (eight && SCREEN_ROWS == 30) return MODE_SQ30;
+    }
     if (video_mode == 3 && SCREEN_ROWS == 28) return MODE_80X28;
     if (video_mode == 3 && SCREEN_ROWS == 30) return MODE_80X30;
     if (video_mode == 3 && SCREEN_ROWS == 43) return MODE_80X43;
@@ -632,7 +692,8 @@ void build_mode_lists() {
         m = vga_text[i];
         // These need VGA scan line control; never reprogram an EGA (fixed frequency) monitor
         if (!vga && (m.mode_value == MODE_80X50 || m.mode_value == MODE_80X30 ||
-                     m.mode_value == MODE_80X43)) m.status = MODE_MISSING;
+                     m.mode_value == MODE_80X43 ||
+                     m.mode_value >= MODE_SQ25)) m.status = MODE_MISSING;
         add_mode(&m);
     }
 
@@ -692,6 +753,8 @@ void mode_label(const ModeInfo* m, char* buf) {
     int shown = is_mode3_variant(m->mode_value) ? 0x03 : m->mode_value;
     if (m->width == 0) {        // tried by number, size not known yet
         sprintf(buf, "Mode 0x%02X", shown);
+    } else if (m->mode_value >= MODE_SQ25 && m->mode_value <= MODE_WIDE23 && m->cell_h) {
+        sprintf(buf, "(custom) %dx%d, %s", m->width, m->height, m->note ? m->note : "");
     } else if (m->cell_h) {
         sprintf(buf, "Mode 0x%02X: %dx%d, %s", shown, m->width, m->height, m->note ? m->note : "VESA");
     } else {
@@ -1250,7 +1313,7 @@ void draw_preview(const ModeInfo* m) {
     fill_area(3, LB_RIGHT + 1, lb_bottom() - 2, SCREEN_COLS - 2, CLR_NORMAL);
 
     if (m->cell_h) {            // text mode: approximate pixel size of the grid
-        px_w = m->width * 8;
+        px_w = m->width * (m->mode_value >= MODE_TALL34 && m->mode_value <= MODE_WIDE28 ? 9 : 8);
         px_h = m->height * m->cell_h;
     } else {
         px_w = m->width;
@@ -1270,7 +1333,7 @@ void draw_preview(const ModeInfo* m) {
 
     // Aspect ratio and depth below the box
     if (m->cell_h) {
-        sprintf(buf, "Text, 8x%d font", m->cell_h);
+        sprintf(buf, "Text, %dx%d font", m->mode_value >= MODE_TALL34 && m->mode_value <= MODE_WIDE28 ? 9 : 8, m->cell_h);
         print_str(top + inner_h + 3, center - strlen(buf) / 2, buf, CLR_NORMAL);
         return;
     }
@@ -1500,10 +1563,42 @@ void crtc_write(int index, unsigned char value) {
     outportb(0x3D5, value);
 }
 
+int standard_text_timing() {
+    if (crtc_read(0x06) != 0xBF || crtc_read(0x07) != 0x1F ||
+        crtc_read(0x12) != 0x8F || crtc_read(0x09) != 0x4F) {
+        refuse_reason = "80x25 is not standard VGA here, not attempted";
+        return 0;
+    }
+    return 1;
+}
+
 // Turn standard 80x25 (400 lines, 70 Hz) into 80x30 (480 lines, 60 Hz).
 // Only the vertical registers change, to the values of standard mode 12h,
 // so the monitor sees the normal 640x480 VGA timing. The horizontal
 // timing (31.5 kHz, the part that can stress a CRT) is left alone.
+// sync: 0xC0 = 480 line polarity, 0x40 = 400 line polarity
+int program_lines(const unsigned char vt[][2], int count, int text_rows, unsigned char sync) {
+    int i;
+
+    // Only touch a card whose mode 3 has the standard VGA values
+    if (!standard_text_timing()) return 0;
+
+    crtc_write(0x11, crtc_read(0x11) & 0x7F);              // unlock CR0-7
+    outportb(0x3C2, (inportb(0x3CC) & 0x3F) | sync);
+    for (i = 0; i < count; i++) crtc_write(vt[i][0], vt[i][1]);
+
+    for (i = 0; i < count; i++) {
+        if (crtc_read(vt[i][0]) != vt[i][1]) {
+            refuse_reason = "card rejected the new line timing";
+            return 0;
+        }
+    }
+
+    *(unsigned char far*)MK_FP(0x40, 0x84) = text_rows - 1; // rows - 1
+    *(unsigned far*)MK_FP(0x40, 0x4C) = 80 * text_rows * 2; // page size
+    return 1;
+}
+
 int program_480_lines() {
     static const unsigned char vt[7][2] = {
         {0x06, 0x0B},   // vertical total
@@ -1514,29 +1609,103 @@ int program_480_lines() {
         {0x15, 0xE7},   // vertical blank start
         {0x16, 0x04}    // vertical blank end
     };
-    int i;
+    return program_lines(vt, 7, 30, 0xC0);
+}
 
-    // Only touch a card whose mode 3 has the standard VGA values
-    if (crtc_read(0x06) != 0xBF || crtc_read(0x07) != 0x1F ||
-        crtc_read(0x12) != 0x8F || crtc_read(0x09) != 0x4F) {
-        refuse_reason = "80x25 is not standard VGA here, not attempted";
+// 80x34 with the normal 9x16 letters: 544 lines of 576, 55 Hz.
+// The line rate stays at 31.5 kHz; the picture rate is close to that of
+// the standard 800x600 at 56 Hz.
+int program_544_lines() {
+    static const unsigned char vt[8][2] = {
+        {0x06, 0x3E},   // vertical total: 576 lines
+        {0x07, 0xF0},   // overflow: bit 9 of total, retrace start, display end
+        {0x09, 0x6F},   // 16 line letters + bit 9 of blank start
+        {0x10, 0x28},   // vertical retrace start: 552
+        {0x11, 0x8A},   // vertical retrace end: 554 (also re-locks CR0-7)
+        {0x12, 0x1F},   // vertical display end: 543
+        {0x15, 0x24},   // vertical blank start: 548
+        {0x16, 0x38}    // vertical blank end: 568
+    };
+    return program_lines(vt, 8, 34, 0xC0);
+}
+
+// 80x28 with the normal 9x16 letters: 448 lines in the standard 480 line
+// timing (525 lines, 60 Hz). The retrace comes 16 lines earlier than usual,
+// so the empty lines are half above and half below the picture.
+int program_448_lines() {
+    static const unsigned char vt[7][2] = {
+        {0x06, 0x0B},   // vertical total: 525 lines
+        {0x07, 0x3E},   // overflow
+        {0x10, 0xDA},   // vertical retrace start: 474
+        {0x11, 0x8C},   // vertical retrace end: 476 (also re-locks CR0-7)
+        {0x12, 0xBF},   // vertical display end: 447
+        {0x15, 0xD7},   // vertical blank start: 471
+        {0x16, 0xF4}    // vertical blank end: 500
+    };
+    return program_lines(vt, 7, 28, 0xC0);
+}
+
+// 80x23 with 16 line letters: 368 lines in the standard 400 line timing
+// (449 lines, 70 Hz), centred the same way: 16 empty lines above and below
+int program_368_lines() {
+    static const unsigned char vt[7][2] = {
+        {0x06, 0xBF},   // vertical total: 449 lines
+        {0x07, 0x1F},   // overflow
+        {0x10, 0x8C},   // vertical retrace start: 396
+        {0x11, 0x8E},   // vertical retrace end: 398 (also re-locks CR0-7)
+        {0x12, 0x6F},   // vertical display end: 367
+        {0x15, 0x86},   // vertical blank start: 390
+        {0x16, 0xA9}    // vertical blank end: 425
+    };
+    return program_lines(vt, 7, 23, 0x40);
+}
+
+// Letters 8 dots wide instead of 9, with the 25 MHz clock instead of 28 MHz.
+// Both together leave the timing the monitor sees unchanged (31.5 kHz).
+int program_8_dots() {
+    unsigned char misc = inportb(0x3CC), lock, seq1;
+
+    outportb(0x3C4, 0x01);
+    seq1 = inportb(0x3C5);
+    if (seq1 & 0x01) return 1;          // already 8 dots
+    if ((misc & 0x0C) != 0x04) {
+        refuse_reason = "the card does not use the standard clock";
         return 0;
     }
 
-    crtc_write(0x11, crtc_read(0x11) & 0x7F);              // unlock CR0-7
-    outportb(0x3C2, (inportb(0x3CC) & 0x3F) | 0xC0);       // -hsync -vsync = 480 lines
-    for (i = 0; i < 7; i++) crtc_write(vt[i][0], vt[i][1]);
-
-    for (i = 0; i < 7; i++) {
-        if (crtc_read(vt[i][0]) != vt[i][1]) {
-            refuse_reason = "card rejected the 480 line timing";
-            return 0;
-        }
-    }
-
-    *(unsigned char far*)MK_FP(0x40, 0x84) = 30 - 1;        // rows - 1
-    *(unsigned far*)MK_FP(0x40, 0x4C) = 80 * 30 * 2;        // page size
+    disable();
+    outportb(0x3C4, 0x00); outportb(0x3C5, 0x01);       // sequencer stopped
+    outportb(0x3C4, 0x01); outportb(0x3C5, seq1 | 0x01);
+    outportb(0x3C2, misc & 0xF3);                       // 25 MHz
+    outportb(0x3C4, 0x00); outportb(0x3C5, 0x03);       // sequencer runs again
+    lock = crtc_read(0x11);
+    crtc_write(0x11, lock & 0x7F);
+    crtc_write(0x04, 0x54);                             // horizontal retrace of
+    crtc_write(0x05, 0x80);                             // the 640 dot modes
+    crtc_write(0x11, lock);
+    inportb(0x3DA);                                     // attribute controller: index next
+    outportb(0x3C0, 0x10 | 0x20);                       // no 9th dot for line letters
+    outportb(0x3C0, inportb(0x3C1) & 0xFB);
+    outportb(0x3C0, 0x13 | 0x20);                       // no shift to the side
+    outportb(0x3C0, 0x00);                              // (9 dot letters use 8 here)
+    enable();
     return 1;
+}
+
+// 80x34 with 8x14 letters inside the 480 line timing: 476 lines used
+void use_14_line_font() {
+    union REGS regs;
+    regs.x.ax = 0x1101;                 // ROM font 8x14, without changing the mode
+    regs.h.bl = 0x00;
+    int86(VIDEO_INT, &regs, &regs);
+    crtc_write(0x09, (crtc_read(0x09) & 0xE0) | 13);
+    crtc_write(0x12, 0xDB);             // display end: 475
+    *(unsigned char far*)MK_FP(0x40, 0x84) = 34 - 1;
+    *(unsigned far*)MK_FP(0x40, 0x4C) = 80 * 34 * 2;
+    *(unsigned far*)MK_FP(0x40, 0x85) = 14;
+    crtc_write(0x0A, 0x0B);             // cursor shape for 14 lines
+    crtc_write(0x0B, 0x0C);
+    *(unsigned far*)MK_FP(0x40, 0x60) = 0x0B0C;
 }
 
 // Count vertical retraces over about half a second
@@ -1595,6 +1764,26 @@ int set_mode_value(int mode_value) {
                 return 0;
             }
             return refresh_ok(60);
+        }
+
+        if (mode_value >= MODE_SQ25 && mode_value <= MODE_WIDE23) {
+            int ok = standard_text_timing();
+            if (ok && (mode_value < MODE_TALL34 || mode_value == MODE_WIDE23)) ok = program_8_dots();
+            if (ok && mode_value == MODE_TALL34) ok = program_544_lines();
+            if (ok && mode_value == MODE_WIDE28) ok = program_448_lines();
+            if (ok && mode_value == MODE_WIDE23) ok = program_368_lines();
+            if (ok && (mode_value == MODE_SQ30 || mode_value == MODE_SQ34)) ok = program_480_lines();
+            if (!ok) {
+                set_standard_mode(0x03);
+                return 0;
+            }
+            if (mode_value == MODE_SQ34) use_14_line_font();
+            if (mode_value == MODE_SQ25 || mode_value == MODE_SQ30 || mode_value == MODE_WIDE23) {
+                regs.x.ax = 0x1104;     // plain 8x16 letters (no 9 dot versions)
+                regs.h.bl = 0x00;
+                int86(VIDEO_INT, &regs, &regs);
+            }
+            return refresh_ok((mode_value == MODE_SQ25 || mode_value == MODE_WIDE23) ? 70 : mode_value == MODE_TALL34 ? 55 : 60);
         }
 
         regs.x.ax = (mode_value == MODE_80X28) ? 0x1111 : 0x1112;  // ROM font 8x14 / 8x8
@@ -2318,7 +2507,11 @@ void print_usage() {
     printf("Usage: RESCHANG          start the menu\n");
     printf("       RESCHANG <mode>   set a mode and return to DOS\n\n");
     printf("<mode> is a hex mode number (3, 13, 101 ...) or a text size:\n");
-    printf("       40x25, 80x25, 80x28, 80x30, 80x43, 80x50\n\n");
+    printf("       40x25, 80x25, 80x28, 80x30, 80x34, 80x43, 80x50\n");
+    printf("       80x25s, 80x30s, 80x34s: 640 dots wide, square dots\n");
+    printf("       (80x25s on a 16:10 screen, 80x30s and 80x34s on 4:3)\n");
+    printf("       80x28w: 16:10 with the big 9x16 letters\n");
+    printf("       80x23w: 16:9, 640 dots wide (only 23 rows)\n\n");
     printf("Examples: RESCHANG 80x50    RESCHANG 3    RESCHANG 101\n");
 }
 
@@ -2330,6 +2523,12 @@ int parse_mode_arg(const char* a) {
     if (!stricmp(a, "80x25")) return 0x03;
     if (!stricmp(a, "80x28")) return MODE_80X28;
     if (!stricmp(a, "80x30")) return MODE_80X30;
+    if (!stricmp(a, "80x34")) return MODE_TALL34;
+    if (!stricmp(a, "80x23w")) return MODE_WIDE23;
+    if (!stricmp(a, "80x28w")) return MODE_WIDE28;
+    if (!stricmp(a, "80x25s")) return MODE_SQ25;
+    if (!stricmp(a, "80x30s")) return MODE_SQ30;
+    if (!stricmp(a, "80x34s")) return MODE_SQ34;
     if (!stricmp(a, "80x43")) return MODE_80X43;
     if (!stricmp(a, "80x50")) return MODE_80X50;
     if (a[0] == '0' && (a[1] == 'x' || a[1] == 'X')) a += 2;
